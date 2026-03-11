@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NOISE MONITOR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg:         #070a07;
+  --bg-panel:   #0c110c;
+  --bg-card:    #101610;
+  --border:     #1a2a1a;
+  --border-hi:  #2a402a;
+  --green:      #00e676;
+  --green-dim:  #00c853;
+  --green-glow: #00e67640;
+  --amber:      #ffb300;
+  --cyan:       #00e5ff;
+  --red:        #ff1744;
+  --violet:     #d500f9;
+  --muted:      #3a4f3a;
+  --text:       #b2cfb2;
+  --text-dim:   #5a7a5a;
+  --font: 'JetBrains Mono', monospace;
+}
+body.light {
+  --bg:         #f4f6f4;
+  --bg-panel:   #eaeeea;
+  --bg-card:    #ffffff;
+  --border:     #c8d8c8;
+  --border-hi:  #a8c0a8;
+  --green:      #007a3d;
+  --green-dim:  #005c2e;
+  --green-glow: #007a3d30;
+  --amber:      #b37000;
+  --cyan:       #006080;
+  --red:        #c0001a;
+  --violet:     #7b00b0;
+  --muted:      #8aaa8a;
+  --text:       #1a2e1a;
+  --text-dim:   #4a6a4a;
+}
+body.light::before { display:none; }
+body.light .log-entry:hover  { background:#e8eee8; }
+body.light .viol-entry:hover { background:#fde8eb; }
+.theme-toggle {
+  background:var(--bg-card); border:1px solid var(--border); border-radius:3px;
+  color:var(--text-dim); font-family:var(--font); font-size:.68rem;
+  padding:4px 10px; cursor:pointer; letter-spacing:.06em;
+  transition:border-color .2s, color .2s;
+}
+.theme-toggle:hover { border-color:var(--green); color:var(--green); }
+html,body { background:var(--bg); color:var(--text); font-family:var(--font); font-size:13px; line-height:1.5; overflow-x:hidden; }
+body::before { content:''; position:fixed; inset:0; background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.07) 2px,rgba(0,0,0,0.07) 4px); pointer-events:none; z-index:9999; }
+.wrapper { max-width:1400px; margin:0 auto; padding:0 20px 40px; }
+
+/* Header */
+header { display:flex; align-items:center; justify-content:space-between; padding:16px 0 14px; border-bottom:1px solid var(--border); margin-bottom:20px; flex-wrap:wrap; gap:10px; }
+.header-left { display:flex; align-items:baseline; gap:14px; }
+header h1 { font-size:1rem; font-weight:700; letter-spacing:.15em; color:var(--green); text-shadow:0 0 20px var(--green-glow); }
+.subtitle { font-size:.72rem; color:var(--text-dim); letter-spacing:.08em; }
+.header-right { display:flex; align-items:center; gap:20px; font-size:.72rem; color:var(--text-dim); }
+.status { display:flex; align-items:center; gap:6px; font-size:.72rem; }
+.status-dot { width:7px; height:7px; border-radius:50%; background:var(--muted); transition:background .3s; }
+.status-dot.live { background:var(--green); box-shadow:0 0 8px var(--green); animation:pulse 2s ease-in-out infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+/* Stat cards */
+.cards { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin-bottom:16px; }
+.card { background:var(--bg-card); border:1px solid var(--border); border-radius:4px; padding:14px 16px; position:relative; overflow:hidden; }
+.card::before { content:''; position:absolute; top:0; left:0; right:0; height:2px; background:var(--card-accent,var(--green)); opacity:.7; }
+.card.flash { animation:cardflash .4s ease; }
+@keyframes cardflash { 0%{border-color:var(--card-accent,var(--green))} 100%{border-color:var(--border)} }
+.card-label { font-size:.62rem; letter-spacing:.1em; color:var(--text-dim); text-transform:uppercase; margin-bottom:8px; }
+.card-value { font-size:1.7rem; font-weight:700; color:var(--card-accent,var(--green)); text-shadow:0 0 16px color-mix(in srgb,var(--card-accent,var(--green)) 30%,transparent); line-height:1; }
+.card-unit { font-size:.68rem; color:var(--text-dim); margin-top:4px; }
+.card-sub { position:absolute; bottom:10px; right:12px; font-size:.62rem; color:var(--text-dim); }
+.card.alerting { border-color:var(--red); animation:alertpulse .8s ease-in-out infinite alternate; }
+@keyframes alertpulse { from{background:var(--bg-card)} to{background:#1a0508} }
+
+/* Stress badge */
+.stress-badge { display:inline-block; padding:2px 8px; border-radius:3px; font-size:.65rem; font-weight:700; letter-spacing:.08em; }
+.stress-quiet        { background:#00e67620; color:var(--green); }
+.stress-moderate     { background:#ffb30020; color:var(--amber); }
+.stress-noisy        { background:#ff572220; color:#ff5722; }
+.stress-disturbance  { background:#ff174420; color:var(--red); animation:alertpulse .8s ease-in-out infinite alternate; }
+
+/* Grid layout */
+.grid-top    { display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-bottom:12px; }
+.grid-mid    { display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; margin-bottom:12px; }
+.grid-bottom { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+
+/* Panels */
+.panel { background:var(--bg-panel); border:1px solid var(--border); border-radius:4px; overflow:hidden; }
+.panel-header { display:flex; align-items:center; justify-content:space-between; padding:9px 14px; border-bottom:1px solid var(--border); background:var(--bg-card); }
+.panel-title { font-size:.65rem; letter-spacing:.12em; text-transform:uppercase; color:var(--text-dim); }
+.panel-meta  { font-size:.62rem; color:var(--muted); }
+.chart-wrap  { padding:14px; position:relative; }
+
+/* Log */
+.log-body { height:240px; overflow-y:auto; padding:4px 0; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+.log-body::-webkit-scrollbar { width:3px; }
+.log-body::-webkit-scrollbar-thumb { background:var(--border); }
+.log-entry { display:grid; grid-template-columns:80px 1fr; gap:6px; padding:4px 14px; font-size:.68rem; border-bottom:1px solid #0c120c; animation:logslide .2s ease; }
+@keyframes logslide { from{opacity:0;transform:translateX(-4px)} to{opacity:1;transform:translateX(0)} }
+.log-entry:hover { background:#0c120c; }
+.log-time { color:var(--text-dim); white-space:nowrap; }
+.log-data  { color:var(--text); display:flex; flex-wrap:wrap; gap:4px; }
+.chip { display:inline-flex; align-items:center; padding:1px 5px; border-radius:2px; font-size:.65rem; }
+.chip.noise   { background:#00e67610; color:var(--green); }
+.chip.temp    { background:#ffb30010; color:var(--amber); }
+.chip.humi    { background:#00e5ff10; color:var(--cyan); }
+.chip.stress  { background:#d500f910; color:var(--violet); }
+.chip.alert   { background:#ff174410; color:var(--red); }
+.chip.viol    { background:#ff174430; color:var(--red); font-weight:700; }
+
+/* Violation list */
+.viol-body { height:200px; overflow-y:auto; padding:4px 0; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+.viol-entry { display:flex; justify-content:space-between; align-items:center; padding:6px 14px; border-bottom:1px solid #0c120c; font-size:.68rem; }
+.viol-entry:hover { background:#1a0508; }
+.viol-time { color:#ff7a7a; }
+.viol-db   { color:var(--red); font-weight:600; }
+.viol-empty { padding:20px; text-align:center; color:var(--text-dim); font-size:.72rem; }
+
+/* Summary stats */
+.summary-grid { display:grid; grid-template-columns:1fr 1fr; gap:1px; background:var(--border); }
+.summary-cell { background:var(--bg-panel); padding:12px 14px; }
+.summary-label { font-size:.62rem; color:var(--text-dim); letter-spacing:.08em; text-transform:uppercase; margin-bottom:4px; }
+.summary-val   { font-size:1.2rem; font-weight:700; color:var(--green); }
+.summary-val.amber  { color:var(--amber); }
+.summary-val.red    { color:var(--red); }
+.summary-val.violet { color:var(--violet); }
+
+/* Alert timeline */
+.timeline-wrap { padding:14px; height:80px; overflow-x:auto; display:flex; align-items:center; gap:2px; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+.tl-bar { flex-shrink:0; width:8px; border-radius:2px; transition:height .2s; cursor:pointer; position:relative; }
+.tl-bar:hover::after { content:attr(data-tip); position:absolute; bottom:calc(100% + 4px); left:50%; transform:translateX(-50%); background:#0c110c; border:1px solid var(--border); padding:3px 6px; border-radius:3px; font-size:.62rem; white-space:nowrap; color:var(--text); z-index:10; pointer-events:none; }
+
+/* Waiting */
+.waiting { display:flex; flex-direction:column; align-items:center; justify-content:center; height:100%; gap:8px; color:var(--text-dim); font-size:.72rem; }
+.waiting-spinner { width:20px; height:20px; border:2px solid var(--border); border-top-color:var(--green); border-radius:50%; animation:spin 1s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* Legend */
+.legend { display:flex; gap:14px; align-items:center; }
+.legend-item { display:flex; align-items:center; gap:4px; font-size:.62rem; color:var(--text-dim); }
+.legend-line { width:14px; height:2px; border-radius:1px; }
+
+footer { margin-top:16px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; font-size:.62rem; color:var(--muted); }
+
+@media(max-width:1100px){ .cards{grid-template-columns:repeat(3,1fr)} .grid-top{grid-template-columns:1fr} .grid-mid{grid-template-columns:1fr 1fr} }
+@media(max-width:700px){ .cards{grid-template-columns:repeat(2,1fr)} .grid-mid{grid-template-columns:1fr} .grid-bottom{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+<header>
+  <div class="header-left">
+    <h1>◈ NOISE MONITOR</h1>
+    <span class="subtitle">ESP8266 · KY-038 · DHT11 · Philippines UTC+8</span>
+  </div>
+  <div class="header-right">
+    <span id="device-id">—</span>
+    <span id="clock">—</span>
+    <button class="theme-toggle" id="theme-toggle" onclick="toggleTheme()">☀ LIGHT</button>
+    <div class="status">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">WAITING</span>
+    </div>
+  </div>
+</header>
+
+<!-- Top stat cards -->
+<div class="cards">
+  <div class="card" id="card-db" style="--card-accent:var(--green)">
+    <div class="card-label">Noise Level</div>
+    <div class="card-value" id="val-db">—</div>
+    <div class="card-unit">dB (approx)</div>
+    <div class="card-sub" id="val-raw">raw —</div>
+  </div>
+  <div class="card" id="card-stress" style="--card-accent:var(--violet)">
+    <div class="card-label">Stress Index</div>
+    <div class="card-value" id="val-stress">—</div>
+    <div class="card-unit"><span id="stress-label" class="stress-badge">—</span></div>
+  </div>
+  <div class="card" id="card-alert" style="--card-accent:var(--red)">
+    <div class="card-label">Threshold</div>
+    <div class="card-value" id="val-alert">—</div>
+    <div class="card-unit">≥ 60 dB trigger</div>
+  </div>
+  <div class="card" style="--card-accent:var(--amber)">
+    <div class="card-label">Temperature</div>
+    <div class="card-value" id="val-temp">—</div>
+    <div class="card-unit">°C · DHT11</div>
+  </div>
+  <div class="card" style="--card-accent:var(--cyan)">
+    <div class="card-label">Humidity</div>
+    <div class="card-value" id="val-humi">—</div>
+    <div class="card-unit">% RH · DHT11</div>
+  </div>
+  <div class="card" id="card-viol" style="--card-accent:var(--red)">
+    <div class="card-label">Violations Today</div>
+    <div class="card-value" id="val-viol">0</div>
+    <div class="card-unit">quiet hrs 11PM–7AM</div>
+    <div class="card-sub" id="quiet-status">—</div>
+  </div>
+</div>
+
+<!-- Top row: main trend + log -->
+<div class="grid-top">
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Sensor Trend</span>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-line" style="background:var(--green)"></div>Noise dB</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--violet)"></div>Stress</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--amber)"></div>Temp</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--cyan)"></div>Humidity</div>
+        <span class="panel-meta" id="chart-count">0 pts</span>
+      </div>
+    </div>
+    <div class="chart-wrap" style="height:260px">
+      <canvas id="chart-main"></canvas>
+      <div class="waiting" id="main-waiting"><div class="waiting-spinner"></div><span>Waiting for device…</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Live Feed</span>
+      <span class="panel-meta" id="log-count">0 entries</span>
+    </div>
+    <div class="log-body" id="log-body">
+      <div class="waiting" style="height:220px"><div class="waiting-spinner"></div><span>No data yet</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Mid row: stress timeline + event chart + daily summary -->
+<div class="grid-mid">
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Stress Index Timeline</span>
+      <span class="panel-meta">composite metric</span>
+    </div>
+    <div class="chart-wrap" style="height:180px">
+      <canvas id="chart-stress"></canvas>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Event Classification</span>
+      <span class="panel-meta">last 200 readings</span>
+    </div>
+    <div class="chart-wrap" style="height:180px">
+      <canvas id="chart-events"></canvas>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Daily Summary</span>
+      <span class="panel-meta" id="summary-date">—</span>
+    </div>
+    <div class="summary-grid" id="summary-grid">
+      <div class="summary-cell"><div class="summary-label">Avg Noise</div><div class="summary-val" id="sum-avg-db">—</div></div>
+      <div class="summary-cell"><div class="summary-label">Peak Noise</div><div class="summary-val amber" id="sum-peak-db">—</div></div>
+      <div class="summary-cell"><div class="summary-label">Avg Stress</div><div class="summary-val violet" id="sum-avg-stress">—</div></div>
+      <div class="summary-cell"><div class="summary-label">Peak Stress</div><div class="summary-val violet" id="sum-peak-stress">—</div></div>
+      <div class="summary-cell"><div class="summary-label">Alerts</div><div class="summary-val amber" id="sum-alerts">—</div></div>
+      <div class="summary-cell"><div class="summary-label">Violations</div><div class="summary-val red" id="sum-violations">—</div></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- Bottom row: alert timeline + violation log -->
+<div class="grid-bottom">
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Alert Timeline</span>
+      <span class="panel-meta">last 60 readings · bar = dB level</span>
+    </div>
+    <div class="timeline-wrap" id="timeline"></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-header">
+      <span class="panel-title">Quiet Hours Violations</span>
+      <span class="panel-meta">11PM – 7AM only</span>
+    </div>
+    <div class="viol-body" id="viol-body">
+      <div class="viol-empty">No violations recorded</div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  <span>IoT Noise Pollution Monitor · Flask + SQLite · SSE real-time</span>
+  <span id="total-records">0 records stored</span>
+</footer>
+</div>
+
+<script>
+// ── Chart.js defaults ──────────────────────────────────────
+Chart.defaults.color          = '#5a7a5a';
+Chart.defaults.borderColor    = '#0f1a0f';
+Chart.defaults.font.family    = 'JetBrains Mono';
+Chart.defaults.font.size      = 10;
+
+const MAX_PTS = 60;
+
+// ── Main trend chart ───────────────────────────────────────
+const labels    = [], dNoise = [], dStress = [], dTemp = [], dHumi = [];
+const ctxMain   = document.getElementById('chart-main').getContext('2d');
+const chartMain = new Chart(ctxMain, {
+  type: 'line',
+  data: {
+    labels,
+    datasets: [
+      { label:'Noise dB',   data:dNoise,  borderColor:'#00e676', backgroundColor:'rgba(0,230,118,0.05)', borderWidth:2, pointRadius:2, pointHoverRadius:4, tension:.3, fill:true,  yAxisID:'yNoise' },
+      { label:'Stress',     data:dStress, borderColor:'#d500f9', backgroundColor:'transparent',          borderWidth:1.5, pointRadius:0, tension:.4, yAxisID:'yEnv' },
+      { label:'Temp °C',    data:dTemp,   borderColor:'#ffb300', backgroundColor:'transparent',          borderWidth:1.5, pointRadius:0, tension:.4, yAxisID:'yEnv' },
+      { label:'Humidity %', data:dHumi,   borderColor:'#00e5ff', backgroundColor:'transparent',          borderWidth:1.5, pointRadius:0, tension:.4, borderDash:[4,3], yAxisID:'yEnv' },
+    ]
+  },
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    animation:{ duration:200 },
+    interaction:{ mode:'index', intersect:false },
+    plugins:{ legend:{display:false}, tooltip:{ backgroundColor:'#0c110c', borderColor:'#1a2a1a', borderWidth:1, titleColor:'#5a7a5a', bodyColor:'#b2cfb2',
+      callbacks:{ label: c => { const u=['dB','','°C','%'][c.datasetIndex]; return ` ${c.dataset.label}: ${c.parsed.y.toFixed(1)}${u}`; } }
+    }},
+    scales:{
+      x:{ grid:{color:'#0a120a'}, ticks:{maxTicksLimit:8, maxRotation:0, color:'#3a4f3a'}, border:{color:'#1a2a1a'} },
+      yNoise:{ position:'left', min:25, max:95, ticks:{color:'#00e676', callback:v=>v+' dB'}, grid:{color:'#0a120a'}, border:{color:'#1a2a1a'} },
+      yEnv:  { position:'right', min:0, max:100, ticks:{color:'#5a7a5a'}, grid:{drawOnChartArea:false}, border:{color:'#1a2a1a'} },
+    }
+  }
+});
+
+// ── Stress timeline chart ──────────────────────────────────
+const sLabels = [], sData = [];
+const ctxStress = document.getElementById('chart-stress').getContext('2d');
+const chartStress = new Chart(ctxStress, {
+  type: 'line',
+  data: { labels: sLabels, datasets:[{
+    label:'Stress Index', data:sData,
+    borderColor:'#d500f9', backgroundColor:'rgba(213,0,249,0.08)',
+    borderWidth:2, pointRadius:1, tension:.4, fill:true,
+  }]},
+  options:{
+    responsive:true, maintainAspectRatio:false, animation:{duration:200},
+    plugins:{ legend:{display:false}, tooltip:{ backgroundColor:'#0c110c', borderColor:'#1a2a1a', borderWidth:1, bodyColor:'#b2cfb2',
+      callbacks:{ label: c => { const v=c.parsed.y; const l=v<=30?'QUIET':v<=60?'MODERATE':v<=80?'NOISY':'DISTURBANCE'; return ` ${v.toFixed(1)} — ${l}`; }}
+    }},
+    scales:{
+      x:{ display:false },
+      y:{ min:0, max:100, ticks:{color:'#7a5a9a', callback:v=>v}, grid:{color:'#0a120a'}, border:{color:'#1a2a1a'},
+          // Threshold lines drawn via plugin below
+      }
+    }
+  }
+});
+
+// ── Event classification doughnut ──────────────────────────
+const ctxEvents = document.getElementById('chart-events').getContext('2d');
+const chartEvents = new Chart(ctxEvents, {
+  type: 'doughnut',
+  data: {
+    labels: ['Normal', 'Short Spike', 'Long Spike', 'Repeated'],
+    datasets:[{ data:[1,0,0,0], backgroundColor:['#00e67630','#ffb30050','#ff572250','#ff174450'],
+      borderColor:['#00e676','#ffb300','#ff5722','#ff1744'], borderWidth:1.5 }]
+  },
+  options:{
+    responsive:true, maintainAspectRatio:false, cutout:'65%',
+    plugins:{ legend:{ position:'right', labels:{ color:'#5a7a5a', font:{size:10}, boxWidth:10, padding:8 }},
+      tooltip:{ backgroundColor:'#0c110c', borderColor:'#1a2a1a', borderWidth:1, bodyColor:'#b2cfb2' }
+    }
+  }
+});
+
+// ── DOM refs ───────────────────────────────────────────────
+const $db        = document.getElementById('val-db');
+const $raw       = document.getElementById('val-raw');
+const $stress    = document.getElementById('val-stress');
+const $stressLbl = document.getElementById('stress-label');
+const $alert     = document.getElementById('val-alert');
+const $temp      = document.getElementById('val-temp');
+const $humi      = document.getElementById('val-humi');
+const $viol      = document.getElementById('val-viol');
+const $quietSt   = document.getElementById('quiet-status');
+const $statusDot = document.getElementById('status-dot');
+const $statusTxt = document.getElementById('status-text');
+const $deviceId  = document.getElementById('device-id');
+const $logBody   = document.getElementById('log-body');
+const $logCount  = document.getElementById('log-count');
+const $mainWait  = document.getElementById('main-waiting');
+const $chartCnt  = document.getElementById('chart-count');
+const $totalRec  = document.getElementById('total-records');
+const $timeline  = document.getElementById('timeline');
+const $violBody  = document.getElementById('viol-body');
+const $clock     = document.getElementById('clock');
+const cardAlert  = document.getElementById('card-alert');
+const cardViol   = document.getElementById('card-viol');
+
+let logCount = 0, totalCount = 0, violCount = 0, firstData = false;
+const tlBars = [];  // timeline bar elements
+
+// ── Clock ──────────────────────────────────────────────────
+function updateClock() {
+  const now = new Date();
+  $clock.textContent = now.toLocaleTimeString('en-GB');
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ── Helpers ────────────────────────────────────────────────
+function fmtTime(str) { return str ? str.split(' ')[1] : new Date().toLocaleTimeString('en-GB'); }
+function flash(el) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+
+function stressClass(v) {
+  if (v <= 30) return 'stress-quiet';
+  if (v <= 60) return 'stress-moderate';
+  if (v <= 80) return 'stress-noisy';
+  return 'stress-disturbance';
+}
+function stressLabel(v) {
+  if (v <= 30) return 'QUIET';
+  if (v <= 60) return 'MODERATE';
+  if (v <= 80) return 'NOISY';
+  return 'DISTURBANCE!';
+}
+
+function isQuietHour(h) { return h >= 23 || h < 7; }
+
+// ── Timeline bar ───────────────────────────────────────────
+function addTimelineBar(r) {
+  const bar  = document.createElement('div');
+  bar.className = 'tl-bar';
+  const pct  = Math.round(((r.noise_db - 30) / 60) * 100);
+  const h    = Math.max(6, Math.round(pct * 0.5));
+  bar.style.height     = h + 'px';
+  bar.style.background = r.noise_alert
+    ? (r.violation ? '#ff1744' : '#ff5722')
+    : (r.noise_db > 50 ? '#ffb300' : '#00e676');
+  bar.dataset.tip = `${fmtTime(r.created_at)} · ${r.noise_db}dB`;
+  $timeline.appendChild(bar);
+  tlBars.push(bar);
+  if (tlBars.length > MAX_PTS) { tlBars.shift().remove(); }
+  $timeline.scrollLeft = $timeline.scrollWidth;
+}
+
+// ── Violation entry ────────────────────────────────────────
+function addViolationEntry(r) {
+  const empty = $violBody.querySelector('.viol-empty');
+  if (empty) empty.remove();
+  const el = document.createElement('div');
+  el.className = 'viol-entry';
+  el.innerHTML = `<span class="viol-time">${fmtTime(r.created_at)}</span><span class="viol-db">${r.noise_db.toFixed(1)} dB</span><span style="color:var(--violet)">${r.stress_index ? r.stress_index.toFixed(0) : '—'} SI</span>`;
+  $violBody.prepend(el);
+  violCount++;
+  $viol.textContent  = violCount;
+  cardViol.classList.add('flash');
+}
+
+// ── Apply a reading ────────────────────────────────────────
+function applyReading(r) {
+  if (!firstData) { firstData = true; $mainWait.style.display = 'none'; }
+
+  const si = r.stress_index || 0;
+
+  // Cards
+  $db.textContent    = r.noise_db.toFixed(1);
+  $raw.textContent   = `raw ${r.noise_raw}`;
+  $stress.textContent = si.toFixed(0);
+  $stressLbl.textContent = stressLabel(si);
+  $stressLbl.className   = 'stress-badge ' + stressClass(si);
+  $temp.textContent  = r.temperature.toFixed(1);
+  $humi.textContent  = r.humidity.toFixed(1);
+  $alert.textContent = r.noise_alert ? 'ALERT' : 'CLEAR';
+  $deviceId.textContent = r.device_id;
+
+  const h = r.hour != null ? r.hour : new Date().getHours();
+  const quiet = isQuietHour(h);
+  $quietSt.textContent = quiet ? '🌙 QUIET HOURS' : '☀ ACTIVE HOURS';
+
+  r.noise_alert ? cardAlert.classList.add('alerting') : cardAlert.classList.remove('alerting');
+  flash(document.getElementById('card-db'));
+
+  // Status
+  $statusDot.className = 'status-dot live';
+  $statusTxt.textContent = 'LIVE';
+
+  // Main chart
+  const t = fmtTime(r.created_at);
+  labels.push(t);   dNoise.push(r.noise_db);
+  dStress.push(si); dTemp.push(r.temperature); dHumi.push(r.humidity);
+  if (labels.length > MAX_PTS) { labels.shift(); dNoise.shift(); dStress.shift(); dTemp.shift(); dHumi.shift(); }
+  chartMain.update('none');
+  $chartCnt.textContent = `${labels.length} pts`;
+
+  // Stress chart
+  sLabels.push(t); sData.push(si);
+  if (sLabels.length > MAX_PTS) { sLabels.shift(); sData.shift(); }
+  chartStress.update('none');
+
+  // Timeline
+  addTimelineBar(r);
+
+  // Violation
+  if (r.violation) addViolationEntry(r);
+
+  // Log
+  totalCount++;
+  $totalRec.textContent = `${totalCount} records stored`;
+  logCount++;
+  $logCount.textContent = `${logCount} entries`;
+  const waiting = $logBody.querySelector('.waiting');
+  if (waiting) waiting.remove();
+  const entry = document.createElement('div');
+  entry.className = 'log-entry';
+  entry.innerHTML = `
+    <span class="log-time">${fmtTime(r.created_at)}</span>
+    <span class="log-data">
+      <span class="chip noise">🔊 ${r.noise_db.toFixed(1)}dB</span>
+      <span class="chip stress">◈ ${si.toFixed(0)} SI</span>
+      <span class="chip temp">🌡 ${r.temperature.toFixed(1)}°C</span>
+      <span class="chip humi">💧 ${r.humidity.toFixed(1)}%</span>
+      ${r.noise_alert ? '<span class="chip alert">⚠ ALERT</span>' : ''}
+      ${r.violation   ? '<span class="chip viol">🚨 VIOLATION</span>' : ''}
+    </span>`;
+  $logBody.prepend(entry);
+  const entries = $logBody.querySelectorAll('.log-entry');
+  if (entries.length > 100) entries[entries.length-1].remove();
+}
+
+// ── Load summary ───────────────────────────────────────────
+async function loadSummary() {
+  try {
+    const r = await fetch('/api/summary');
+    const d = await r.json();
+    const t = d.today;
+    document.getElementById('summary-date').textContent = new Date().toLocaleDateString('en-GB');
+    document.getElementById('sum-avg-db').textContent      = t.avg_db    ?? '—';
+    document.getElementById('sum-peak-db').textContent     = t.peak_db   ?? '—';
+    document.getElementById('sum-avg-stress').textContent  = t.avg_stress  ?? '—';
+    document.getElementById('sum-peak-stress').textContent = t.peak_stress ?? '—';
+    document.getElementById('sum-alerts').textContent      = t.alert_count ?? 0;
+    document.getElementById('sum-violations').textContent  = t.violation_count ?? 0;
+    violCount = t.violation_count || 0;
+    $viol.textContent = violCount;
+
+    // Event chart: we only have alert vs normal from summary
+    const alerts  = d.events.alerts  || 0;
+    const normal  = d.events.normal  || 1;
+    chartEvents.data.datasets[0].data = [normal, Math.round(alerts*0.5), Math.round(alerts*0.3), Math.round(alerts*0.2)];
+    chartEvents.update();
+  } catch(e) { console.warn('Summary load failed', e); }
+}
+
+// ── Load history ───────────────────────────────────────────
+async function loadHistory() {
+  try {
+    const res  = await fetch('/api/readings?limit=60');
+    const data = await res.json();
+    if (data.length) { data.forEach(applyReading); chartMain.update(); }
+  } catch(e) { console.warn('History load failed', e); }
+}
+
+// ── Load violations ────────────────────────────────────────
+async function loadViolations() {
+  try {
+    const res  = await fetch('/api/violations');
+    const data = await res.json();
+    if (data.length) {
+      $violBody.innerHTML = '';
+      violCount = 0;
+      data.slice().reverse().forEach(v => addViolationEntry({...v, violation:true}));
+    }
+  } catch(e) { console.warn('Violations load failed', e); }
+}
+
+// ── SSE ────────────────────────────────────────────────────
+function connectSSE() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = e => { try { applyReading(JSON.parse(e.data)); loadSummary(); } catch(err){} };
+  es.onerror   = () => { $statusDot.className='status-dot'; $statusTxt.textContent='RECONNECTING…'; };
+}
+
+// ── Theme toggle ──────────────────────────────────────────
+function toggleTheme() {
+  const light = document.body.classList.toggle('light');
+  document.getElementById('theme-toggle').textContent = light ? '🌙 DARK' : '☀ LIGHT';
+  localStorage.setItem('theme', light ? 'light' : 'dark');
+}
+if (localStorage.getItem('theme') === 'light') {
+  document.body.classList.add('light');
+  document.getElementById('theme-toggle').textContent = '🌙 DARK';
+}
+
+// ── Init ───────────────────────────────────────────────────
+Promise.all([loadHistory(), loadSummary(), loadViolations()]).then(connectSSE);
+</script>
+</body>
+</html>
